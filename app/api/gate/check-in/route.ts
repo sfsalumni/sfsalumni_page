@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireGateOrAdmin } from '@/lib/gate/access';
 import { lookupByCode } from '@/lib/gate/lookup';
+import { GATE_NOT_RECONCILED_MESSAGE } from '@/lib/gate/reconciled';
 import { createAdminClient } from '@/lib/supabase-admin';
 
 export async function POST(request: Request) {
@@ -29,6 +30,10 @@ export async function POST(request: Request) {
       ...result.registration,
       checked_in_at: null,
     });
+  }
+
+  if (!result.registration.confirmed) {
+    return NextResponse.json({ error: GATE_NOT_RECONCILED_MESSAGE }, { status: 403 });
   }
 
   if (result.registration.checked_in_at) {

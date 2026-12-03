@@ -14,6 +14,7 @@ import { eventFeeNotApplicable } from '@/lib/events/venue-attendance';
 import { registrationPath } from '@/lib/events/choose-event';
 import { venuePassSummary } from '@/lib/events/venue-pass';
 import { passStatusBadge, venuePassPaymentCue, type VenuePassState } from '@/lib/payments/offline-proof';
+import { isPaymentReconciled } from '@/lib/gate/reconciled';
 import { prefetchVenuePasses } from '@/lib/client/venue-pass-prefetch';
 import {
   useMemberHomeBootstrap,
@@ -31,6 +32,7 @@ type Registration = {
   payment_status: string;
   total_due_paise?: number;
   committee_confirmed?: boolean;
+  core_committee_manually_verified?: boolean | null;
   registration_code?: string | null;
   registration_qr?: string | null;
   pass_state?: VenuePassState | null;
@@ -177,8 +179,15 @@ export default function MemberVenuePass({ mode = 'full' }: { mode?: 'full' | 'pa
       {passes.map((pass) => {
         const reg = pass.registration;
         const duePaise = Math.max(0, Number(reg.total_due_paise) || 0);
-        // Confirmed by the committee, or nothing left to pay. Both mean the pass is valid.
-        const confirmed = reg.committee_confirmed === true || (reg.payment_status === 'paid' && duePaise === 0);
+        const pendingOfflineProof = Boolean(reg.pending_offline_proof);
+        // Prefer server pass_state; otherwise shared reconciled helper (DB committee flag, not passReady).
+        const reconciled = isPaymentReconciled({
+          paymentStatus: reg.payment_status,
+          committeeVerified: reg.core_committee_manually_verified === true,
+          totalDuePaise: duePaise,
+          pendingOfflineProof,
+        });
+        const confirmed = reg.pass_state === 'verified' || (reg.pass_state == null && reconciled);
         const guestCount = clampGuestCount(Number(reg.number_of_guests) || 0);
         const alumnusAttending = reg.attending === true;
         const donationOnly = eventFeeNotApplicable(alumnusAttending, guestCount);
@@ -186,7 +195,7 @@ export default function MemberVenuePass({ mode = 'full' }: { mode?: 'full' | 'pa
         const paymentCue = venuePassPaymentCue({
           confirmed,
           dueLabel: donationOnly ? `Gift ${formatCostForDisplay(duePaise)}` : `Due ${formatCostForDisplay(duePaise)}`,
-          pendingOfflineProof: Boolean(reg.pending_offline_proof),
+          pendingOfflineProof,
           bankReference: reg.bank_reference,
           donationOnly,
         });
@@ -212,9 +221,10 @@ export default function MemberVenuePass({ mode = 'full' }: { mode?: 'full' | 'pa
         });
 
         const facts: Array<[string, string]> = [
+          ['Guests', String(guestCount)],
           ['People', String(summary.people)],
-          ['Lunch', summary.meals],
         ];
+        if (!passOnly) facts.push(['Lunch', summary.meals]);
 
         return (
           <section
@@ -251,16 +261,14 @@ export default function MemberVenuePass({ mode = 'full' }: { mode?: 'full' | 'pa
             </p>
             {pass.name ? <p className="text-body-md text-primary mt-3">{pass.name}</p> : null}
 
-            {!passOnly && (
-              <dl className="mt-5 grid grid-cols-2 gap-3">
-                {facts.map(([label, value]) => (
-                  <div key={label} className="rounded-xl bg-surface-container px-4 py-3">
-                    <dt className="text-label-sm uppercase tracking-wider text-on-surface-variant">{label}</dt>
-                    <dd className="text-body-md text-primary mt-1">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            <dl className="mt-5 grid grid-cols-2 gap-3">
+              {facts.map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-surface-container px-4 py-3">
+                  <dt className="text-label-sm uppercase tracking-wider text-on-surface-variant">{label}</dt>
+                  <dd className="text-body-md text-primary mt-1 tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
 
             {passBlock ? (
               <div className="mt-5">

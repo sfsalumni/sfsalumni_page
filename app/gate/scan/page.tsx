@@ -16,8 +16,9 @@ type Hit = {
   meals: string;
   event_title: string;
   payment_status: string;
-  amount_due_paise: number;
+  total_due_paise: number;
   paid: boolean;
+  confirmed?: boolean;
   checked_in_at: string | null;
   already_checked_in?: boolean;
 };
@@ -101,7 +102,14 @@ export default function GateScanPage() {
       }
       setHit(payload);
       setCode(payload.registration_code || trimmed);
-      beep(Boolean(payload.paid));
+      beep(Boolean(payload.paid || payload.confirmed));
+      if (!(payload.paid || payload.confirmed)) {
+        setMessage(
+          payload.total_due_paise > 0
+            ? `Balance due ${formatCostForDisplay(payload.total_due_paise)}. Not reconciled — do not admit.`
+            : 'Not reconciled — pending verification. Do not admit.'
+        );
+      }
     } catch {
       setHit(null);
       setMessage('Could not reach the server. Check the connection and try again.');
@@ -230,10 +238,16 @@ export default function GateScanPage() {
         <div className="mt-4 rounded-2xl border border-primary/10 bg-surface-paper p-5 shadow-sm">
           <p
             className={`inline-flex px-2.5 py-1 rounded-md text-label-sm uppercase tracking-wider ${
-              hit.paid ? 'bg-primary text-secondary-container' : 'bg-jubilee-gold-light text-on-secondary-fixed-variant'
+              hit.paid || hit.confirmed
+                ? 'bg-primary text-secondary-container'
+                : 'bg-jubilee-gold-light text-on-secondary-fixed-variant'
             }`}
           >
-            {hit.paid ? 'Paid' : `Due ${formatCostForDisplay(hit.amount_due_paise)}`}
+            {hit.paid || hit.confirmed
+              ? 'Reconciled'
+              : hit.total_due_paise > 0
+                ? `Due ${formatCostForDisplay(hit.total_due_paise)}`
+                : 'Pending verification'}
           </p>
           {hit.checked_in_at && (
             <p className="mt-2 text-label-sm text-jubilee-gold-deep font-bold">
@@ -242,6 +256,18 @@ export default function GateScanPage() {
           )}
           <h2 className="mt-3 text-headline-md text-primary">{hit.full_name}</h2>
           <p className="mt-1 tracking-[0.14em] text-navy-subtle">{hit.registration_code}</p>
+
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-surface-container px-4 py-3">
+              <p className="text-label-sm uppercase tracking-wider text-on-surface-variant">Guests</p>
+              <p className="text-headline-md text-primary tabular-nums mt-1">{hit.guest_count}</p>
+            </div>
+            <div className="rounded-xl bg-surface-container px-4 py-3">
+              <p className="text-label-sm uppercase tracking-wider text-on-surface-variant">People</p>
+              <p className="text-headline-sm text-primary tabular-nums mt-1">{hit.people}</p>
+            </div>
+          </div>
+
           <dl className="mt-4 space-y-2 text-body-sm">
             <div className="flex justify-between gap-4">
               <dt className="text-on-surface-variant">Event</dt>
@@ -250,14 +276,6 @@ export default function GateScanPage() {
             <div className="flex justify-between gap-4">
               <dt className="text-on-surface-variant">Attending</dt>
               <dd>{hit.attending ? 'Yes' : 'No'}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-on-surface-variant">Guests</dt>
-              <dd className="tabular-nums">{hit.guest_count}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-on-surface-variant">People on site</dt>
-              <dd className="tabular-nums">{hit.people}</dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-on-surface-variant">Lunch</dt>
@@ -269,7 +287,7 @@ export default function GateScanPage() {
             {!hit.checked_in_at ? (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !(hit.paid || hit.confirmed)}
                 onClick={() => void mark('check_in')}
                 className="min-h-12 rounded-lg bg-primary text-on-primary px-4 py-3 text-label-md disabled:opacity-50 cursor-pointer"
               >

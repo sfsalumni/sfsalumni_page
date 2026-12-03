@@ -12,7 +12,9 @@ export async function GET(request: Request) {
 
   let query = admin
     .from('event_registrations')
-    .select('payment_status,number_of_guests,total_cost_paise,amount_paid_paise,checked_in_at,registration_code,alumni_accounts(full_name)')
+    .select(
+      'payment_status,attending,number_of_guests,total_cost_paise,amount_paid_paise,checked_in_at,registration_code,alumni_accounts(full_name)'
+    )
     .order('checked_in_at', { ascending: false });
   if (eventId) query = query.eq('event_id', eventId);
 
@@ -53,17 +55,18 @@ export async function GET(request: Request) {
       };
     });
 
+  const partySize = (r: { attending?: boolean | null; number_of_guests?: number | null }) =>
+    (r.attending !== false ? 1 : 0) + (Number(r.number_of_guests) || 0);
+
   return NextResponse.json({
     registration_count: rows.length,
-    people: rows.reduce((n, r) => n + (Number(r.number_of_guests) || 0), 0),
+    people: rows.reduce((n, r) => n + partySize(r), 0),
     checked_in_count: rows.filter((r) => r.checked_in_at).length,
     unpaid_count: rows.filter((r) => {
       const due = amountDuePaise(Number(r.total_cost_paise) || 0, Number(r.amount_paid_paise) || 0);
       return due > 0;
     }).length,
-    people_on_site: rows
-      .filter((r) => r.checked_in_at)
-      .reduce((n, r) => n + (Number(r.number_of_guests) || 0), 0),
+    people_on_site: rows.filter((r) => r.checked_in_at).reduce((n, r) => n + partySize(r), 0),
     recent,
     migration_needed: false,
   });

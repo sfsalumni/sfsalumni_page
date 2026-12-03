@@ -13,6 +13,7 @@ import {
 } from '@/lib/events/registration-code';
 import { parseRegistrationQrScan, verifyRegistrationQrMac } from '@/lib/events/registration-qr-payload';
 import { venuePassSummary } from '@/lib/events/venue-pass';
+import { GATE_NOT_RECONCILED_MESSAGE, isPaymentReconciled } from '@/lib/gate/reconciled';
 import { clampGuestCount, clampGuestsEating } from '@/lib/registration/registration';
 import { createAdminClient } from '@/lib/supabase-admin';
 
@@ -54,6 +55,8 @@ type GateRow = {
   donation: DonationEmbed | DonationEmbed[] | null;
   event_catalog: { title: string } | { title: string }[] | null;
   alumni_accounts: { full_name: string } | { full_name: string }[] | null;
+  /** Loaded from offline_payment_proofs (pending). */
+  pending_offline_proof: boolean;
 };
 
 export type GateRegistration = {
@@ -134,6 +137,14 @@ async function loadRow(
     return { ok: false, status: 400, error: 'QR signature does not match. Use the pass from your account.' };
   }
 
+  const { data: pendingProofRows } = await admin
+    .from('offline_payment_proofs')
+    .select('id')
+    .eq('registration_id', row.id)
+    .eq('status', 'pending')
+    .limit(1);
+  row.pending_offline_proof = Boolean(Array.isArray(pendingProofRows) && pendingProofRows[0]);
+
   return { ok: true, row };
 }
 
@@ -153,8 +164,14 @@ function summarize(row: GateRow): GateRegistration {
       ? Math.max(0, Number(donation.amount_paise) || 0)
       : 0;
 
-  const confirmed = row.payment_status === 'paid' && feeDue === 0 && donationDue === 0;
-  const totalDue = confirmed ? 0 : feeDue + donationDue;
+  const totalDueRaw = feeDue + donationDue;
+  const confirmed = isPaymentReconciled({
+    paymentStatus: row.payment_status,
+    committeeVerified: row.core_committee_manually_verified,
+    totalDuePaise: totalDueRaw,
+    pendingOfflineProof: Boolean(row.pending_offline_proof),
+  });
+  const totalDue = confirmed ? 0 : totalDueRaw;
 
   const attending = row.attending !== false;
   const alumnusCheckedIn = row.checked_in_at != null;
@@ -223,7 +240,7 @@ export async function admitAtGate(
     return {
       ok: false,
       status: 403,
-      error: 'Not confirmed. Payment or committee verification is needed before entry.',
+      error: GATE_NOT_RECONCILED_MESSAGE,
     };
   }
 
