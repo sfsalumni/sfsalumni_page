@@ -513,6 +513,7 @@ export default function AdminRegistrationsInner() {
                                     <th>Billed</th>
                                     <th>Received</th>
                                     <th>Due</th>
+                                    <th>Bank reference number</th>
                                     <th>State</th>
                                 </tr>
                             </thead>
@@ -528,6 +529,7 @@ export default function AdminRegistrationsInner() {
                                         <td>{formatCostForDisplay(r.billed_paise)}</td>
                                         <td>{formatCostForDisplay(r.settled_paise)}</td>
                                         <td>{formatCostForDisplay(r.due_paise)}</td>
+                                        <td className="roster-bank-ref">{r.bank_reference || '—'}</td>
                                         <td>{r.state_label}</td>
                                     </tr>
                                 ))}
